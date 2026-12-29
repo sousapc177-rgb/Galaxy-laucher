@@ -1,0 +1,138 @@
+name: Compilar Launcher
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+env:
+  NOME_APP: "Meu Launcher"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o Mojo Launcher
+        uses: actions/checkout@v4
+        with:
+          repository: MojoLauncher/MojoLauncher
+          ref: v3_openjdk
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Exportar a tela original
+        uses: actions/upload-artifact@v4
+        with:
+          name: tela-original
+          path: |
+            app_mojo/src/main/res/layout*/**
+            app_mojo/src/main/res/values/*.xml
+            app_mojo/src/main/java/**/*Fragment.java
+            app_mojo/src/main/java/**/*Activity.java
+            app_mojo/src/main/AndroidManifest.xml
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Aplicar controle Bedrock, tela deitada e visual
+        run: |
+          cat > mod.py <<'PY'
+          import json, os, re, glob, copy
+          M = "app_mojo/src/main"
+
+          # ---------- CONTROLE ESTILO BEDROCK ----------
+          achados = []
+          for f in glob.glob(M + "/assets/**/*.json", recursive=True):
+              try: d = json.load(open(f, encoding="utf-8"))
+              except Exception: continue
+              if isinstance(d, dict) and d.get("mControlDataList"):
+                  achados.append((f, d))
+          assert achados, "Controle padrao nao encontrado: o Mojo mudou a estrutura"
+
+          H, W = "${height}", "${width}"
+          m, R, B = "${margin}", "${right}", "${bottom}"
+
+          def btn(base, nome, teclas, x, y, tam=52, **extra):
+              b = copy.deepcopy(base)
+              b.update(name=nome, keycodes=(teclas + [0, 0, 0, 0])[:4],
+                       dynamicX=x, dynamicY=y, width=tam, height=tam,
+                       opacity=0.65, bgColor=0x66000000, strokeColor=-1,
+                       strokeWidth=1, cornerRadius=8, isToggle=False,
+                       isSwipeable=False, passThruEnabled=False,
+                       displayInGame=True, displayInMenu=False)
+              b.update(extra)
+              return b
+
+          col = lambda n: f"{m} * {n + 2} + {W} * {n}"
+          lin = lambda n: f"{B} - {H} * {n} - {m} * {n + 2}"
+
+          for f, d in achados:
+              base = d["mControlDataList"][0]
+              s = dict(isSwipeable=True)
+              d["mControlDataList"] = [
+                  # direcional
+                  btn(base, "◤", [87, 65], col(0), lin(2), **s),
+                  btn(base, "▲", [87], col(1), lin(2), **s),
+                  btn(base, "◥", [87, 68], col(2), lin(2), **s),
+                  btn(base, "◀", [65], col(0), lin(1), **s),
+                  btn(base, "◇", [340], col(1), lin(1), isToggle=True),
+                  btn(base, "▶", [68], col(2), lin(1), **s),
+                  btn(base, "▼", [83], col(1), lin(0), **s),
+                  # lado direito
+                  btn(base, "⤒", [32], f"{R} - {W} - {m}", f"{B} - {H}", 64),
+                  btn(base, "»", [341], f"{R} - {W} - {m}", f"{B} - {H} * 2 - {m} * 6", 56, isToggle=True),
+                  btn(base, "⚔", [-3], f"{R} - {W} * 2 - {m} * 8", f"{B} - {H}", 56, passThruEnabled=True),
+                  btn(base, "✋", [-4], f"{R} - {W} * 2 - {m} * 8", f"{B} - {H} * 2 - {m} * 6", 56, passThruEnabled=True),
+                  # topo
+                  btn(base, "II", [256], f"{R} / 2", m, 40, displayInMenu=True),
+                  btn(base, "Chat", [84], f"{R} / 2 - {W} - {m} * 4", m, 40),
+                  btn(base, "F5", [294], f"{R} / 2 + {W} + {m} * 4", m, 40),
+                  btn(base, "⌨", [-1], m, m, 40, displayInMenu=True),
+                  btn(base, "👁", [-2], f"{R} - {m}", m, 40, displayInMenu=True),
+                  # perto da hotbar
+                  btn(base, "•••", [69], f"{R} * 0.72", f"{B} - {m}", 40, displayInMenu=True),
+                  btn(base, "Q", [81], f"{R} * 0.28", f"{B} - {m}", 40),
+              ]
+              d["mJoystickDataList"] = []
+              d["mDrawerDataList"] = []
+              json.dump(d, open(f, "w", encoding="utf-8"), ensure_ascii=False)
+              print("Controle aplicado em", f)
+
+          def editar(caminho, padrao, novo):
+              t = open(caminho, encoding="utf-8").read()
+              n = re.sub(padrao, novo, t)
+              if n != t:
+                  open(caminho, "w", encoding="utf-8").write(n)
+                  print("Editado", caminho)
+
+          # ---------- TELA DEITADA ----------
+          editar(M + "/AndroidManifest.xml",
+                 r'screenOrientation="[^"]*"', 'screenOrientation="sensorLandscape"')
+
+          # ---------- NOME E CORES (cinza escuro da imagem) ----------
+          nome = os.environ["NOME_APP"]
+          cores = {"background_app": "#181818",
+                   "background_status_bar": "#232323",
+                   "background_bottom_bar": "#202020"}
+          for f in glob.glob(M + "/res/values*/*.xml"):
+              editar(f, r'(<string name="app_name"[^>]*>)[^<]*', lambda x: x[1] + nome)
+              for k, v in cores.items():
+                  editar(f, rf'(<color name="{k}">)[^<]*', lambda x: x[1] + v)
+          editar("app_mojo/build.gradle",
+                 r"""(resValue\s*\(?\s*['"]string['"],\s*['"]app_name['"],\s*)['"][^'"]*['"]""",
+                 lambda x: x[1] + f"'{nome}'")
+          PY
+          python3 mod.py
+
+      - name: Compilar APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app_mojo:assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-apk
+          path: app_mojo/build/outputs/apk/**/*.apk
+          if-no-files-found: error

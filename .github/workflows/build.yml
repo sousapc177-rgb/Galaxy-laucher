@@ -111,6 +111,10 @@ jobs:
           editar(M + "/AndroidManifest.xml",
                  r'screenOrientation="[^"]*"', 'screenOrientation="sensorLandscape"')
 
+          editar(M + "/AndroidManifest.xml",
+                 r'<activity(?=\s)(?![^>]*screenOrientation)',
+                 '<activity android:screenOrientation="sensorLandscape"')
+
           # ---------- NOME E CORES (cinza escuro da imagem) ----------
           nome = os.environ["NOME_APP"]
           cores = {"background_app": "#181818",
@@ -131,8 +135,13 @@ jobs:
           chmod +x gradlew
           ./gradlew :app_mojo:assembleDebug --stacktrace
 
+      - name: Deixar um APK só
+        run: |
+          apk=$(find app_mojo/build/outputs/apk -name '*.apk' -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          cp "$apk" Galaxy-Launcher.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-apk
-          path: app_mojo/build/outputs/apk/**/*.apk
+          path: Galaxy-Launcher.apk
           if-no-files-found: error

@@ -238,41 +238,6 @@ jobs:
           PY
           python3 mod.py
 
-      - name: Baixar o meu repositorio
-        uses: actions/checkout@v4
-        with:
-          path: meu
-
-      - name: Trocar os icones pelo meu
-        run: |
-          img=$(find meu -maxdepth 1 -iname '*.png' | head -1)
-          test -n "$img" || { echo "Envie a imagem .png do icone na raiz do repositorio"; exit 1; }
-          convert "$img" -alpha set -fuzz 8% -fill none -floodfill +0+0 white -trim +repage \
-            -resize 432x432 -background none -gravity center -extent 512x512 icone.png
-          cat > icones.py <<'PY'
-          import os, re, glob, shutil
-          R = "app_mojo/src/main/res"
-          alvo = re.compile(r"ic_launcher|mojo|pojav|logo", re.I)
-          achados = {}
-          for f in glob.glob(R + "/drawable*/*") + glob.glob(R + "/mipmap*/*"):
-              nome = os.path.basename(f).split(".")[0]
-              if alvo.search(nome) and f.endswith((".png", ".webp", ".xml", ".jpg")) and ".9." not in f:
-                  tipo = os.path.basename(os.path.dirname(f)).split("-")[0]
-                  achados.setdefault((tipo, nome), []).append(f)
-          for (tipo, nome), arquivos in achados.items():
-              for f in arquivos: os.remove(f)
-              os.makedirs(f"{R}/{tipo}-nodpi", exist_ok=True)
-              shutil.copy("icone.png", f"{R}/{tipo}-nodpi/{nome}.png")
-              print("Trocado", tipo, nome)
-          os.makedirs(R + "/drawable-nodpi", exist_ok=True)
-          shutil.copy("icone.png", R + "/drawable-nodpi/meu_icone.png")
-          m = "app_mojo/src/main/AndroidManifest.xml"
-          t = open(m, encoding="utf-8").read()
-          t = re.sub(r'android:(icon|roundIcon|banner|logo)="[^"]*"', r'android:\1="@drawable/meu_icone"', t)
-          open(m, "w", encoding="utf-8").write(t)
-          PY
-          python3 icones.py
-
       - name: Compilar APK
         run: |
           chmod +x gradlew

@@ -27,8 +27,7 @@ jobs:
           path: |
             app_mojo/src/main/res/layout*/**
             app_mojo/src/main/res/values/*.xml
-            app_mojo/src/main/java/**/*Fragment.java
-            app_mojo/src/main/java/**/*Activity.java
+            app_mojo/src/main/java/**
             app_mojo/src/main/AndroidManifest.xml
 
       - uses: actions/setup-java@v4
@@ -179,8 +178,100 @@ jobs:
           for f in glob.glob(M + "/res/layout*/fragment_launcher.xml"):
               ET.ElementTree(raiz).write(f, encoding="utf-8", xml_declaration=True)
               print("Menu aplicado em", f)
+
+          # ---------- BOTOES E JOYSTICK EM PIXEL ----------
+          def injetar(nome, java):
+              fs = glob.glob(M + "/java/**/" + nome, recursive=True)
+              assert fs, nome + " nao encontrado: mande o tela-original"
+              s = open(fs[0], encoding="utf-8").read()
+              assert "void draw(" not in s, nome + " ja tem draw: mande o tela-original"
+              i = s.rindex("}")
+              open(fs[0], "w", encoding="utf-8").write(s[:i] + java + "}\n")
+              print("Visual pixel aplicado em", nome)
+
+          BLOCO = """
+              private void bloco(android.graphics.Canvas c, float x, float y, float w, float h) {
+                  android.graphics.Paint p = new android.graphics.Paint();
+                  float u = Math.min(w, h) / 16f;
+                  p.setColor(0xFF1A1A1A); c.drawRect(x, y, x + w, y + h, p);
+                  p.setColor(0xFFA6A6A6); c.drawRect(x + u, y + u, x + w - u, y + h - u, p);
+                  p.setColor(0xFF4A4A4A); c.drawRect(x + u, y + h - 3 * u, x + w - u, y + h - u, p);
+                  p.setColor(0xFF7F7F7F); c.drawRect(x + 2 * u, y + 2 * u, x + w - 2 * u, y + h - 3 * u, p);
+              }
+          """
+
+          injetar("ControlButton.java", BLOCO + """
+              @Override
+              public void draw(android.graphics.Canvas c) {
+                  String n = String.valueOf(getText());
+                  String[] d = null;
+                  if (n.equals("\u2B06")) d = new String[]{"....#....","...###...","..#####..",".#######.","...###...","...###...",".........","#########","#########"};
+                  else if (n.equals("\u2B07")) d = new String[]{"...###...","...###...",".#######.","..#####..","...###...","....#....",".........","#########","#########"};
+                  else if (n.equals("\u00BB")) d = new String[]{".........","##..##...",".##..##..","..##..##.","...##..##","..##..##.",".##..##..","##..##...","........."};
+                  else if (n.equals("\u2694")) d = new String[]{"......###",".....####","....####.","#..####..",".#####...","..###....",".####....","###.##...","##...#..."};
+                  else if (n.equals("\u271B")) d = new String[]{"....#....","....#....","....#....",".........","###...###",".........","....#....","....#....","....#...."};
+                  if (d == null) { super.draw(c); return; }
+                  float w = getWidth(), h = getHeight(), u = Math.min(w, h) / 16f;
+                  bloco(c, 0, 0, w, h);
+                  android.graphics.Paint p = new android.graphics.Paint();
+                  p.setColor(isPressed() ? 0xFFFFFFFF : 0xFF111111);
+                  for (int y = 0; y < 9; y++)
+                      for (int x = 0; x < 9; x++)
+                          if (d[y].charAt(x) == '#')
+                              c.drawRect(w / 2 + (x - 4.5f) * u, h / 2 + (y - 5f) * u, w / 2 + (x - 3.5f) * u, h / 2 + (y - 4f) * u, p);
+              }
+          """)
+
+          injetar("ControlJoystick.java", BLOCO + """
+              @Override
+              public void draw(android.graphics.Canvas c) {
+                  float w = getWidth(), h = getHeight(), u = w / 24f;
+                  android.graphics.Paint p = new android.graphics.Paint();
+                  p.setColor(0xFF1A1A1A); c.drawRect(0, 0, w, h, p);
+                  p.setColor(0xCCD8DADD); c.drawRect(u, u, w - u, h - u, p);
+                  float k = w * 0.45f;
+                  float x = (w - k) * getNormalizedX() / 100f;
+                  float y = (h - k) * getNormalizedY() / 100f;
+                  bloco(c, x, y, k, k);
+              }
+          """)
           PY
           python3 mod.py
+
+      - name: Baixar o meu repositorio
+        uses: actions/checkout@v4
+        with:
+          path: meu
+
+      - name: Trocar os icones pelo meu
+        run: |
+          img=$(find meu -maxdepth 1 -iname '*.png' | head -1)
+          test -n "$img" || { echo "Envie a imagem .png do icone na raiz do repositorio"; exit 1; }
+          convert "$img" -alpha set -fuzz 8% -fill none -floodfill +0+0 white -trim +repage \
+            -resize 432x432 -background none -gravity center -extent 512x512 icone.png
+          cat > icones.py <<'PY'
+          import os, re, glob, shutil
+          R = "app_mojo/src/main/res"
+          alvo = re.compile(r"ic_launcher|mojo|pojav|logo", re.I)
+          achados = {}
+          for f in glob.glob(R + "/drawable*/*") + glob.glob(R + "/mipmap*/*"):
+              nome = os.path.basename(f).split(".")[0]
+              if alvo.search(nome) and f.endswith((".png", ".webp", ".xml", ".jpg")) and ".9." not in f:
+                  tipo = os.path.basename(os.path.dirname(f)).split("-")[0]
+                  achados.setdefault((tipo, nome), []).append(f)
+          for (tipo, nome), arquivos in achados.items():
+              for f in arquivos: os.remove(f)
+              os.makedirs(f"{R}/{tipo}-nodpi", exist_ok=True)
+              shutil.copy("icone.png", f"{R}/{tipo}-nodpi/{nome}.png")
+              print("Trocado", tipo, nome)
+          os.makedirs(R + "/drawable-nodpi", exist_ok=True)
+          shutil.copy("icone.png", R + "/drawable-nodpi/meu_icone.png")
+          m = "app_mojo/src/main/AndroidManifest.xml"
+          t = open(m, encoding="utf-8").read()
+          t = re.sub(r'android:(icon|roundIcon|banner|logo)="[^"]*"', r'android:\1="@drawable/meu_icone"', t)
+          open(m, "w", encoding="utf-8").write(t)
+          PY
+          python3 icones.py
 
       - name: Compilar APK
         run: |

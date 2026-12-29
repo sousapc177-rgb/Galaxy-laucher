@@ -70,32 +70,27 @@ jobs:
 
           for f, d in achados:
               base = d["mControlDataList"][0]
-              s = dict(isSwipeable=True)
+              cinza = dict(bgColor=-0x337F7F80, strokeColor=-14540254, strokeWidth=3, cornerRadius=6, opacity=0.8)
+              def b(nome, teclas, col, y, **kw):
+                  return btn(base, nome, teclas, f"{R} - {W} * {col} - {m} * {col*8+8}", y, 56, **{**cinza, **kw})
+              alto = lambda n: f"{B} - {H} * {n} - {m} * {n*8+8}"
+              topo = lambda nome, t, x, **kw: btn(base, nome, t, x, m, 40, **{**cinza, **kw})
               d["mControlDataList"] = [
-                  # direcional
-                  btn(base, "◤", [87, 65], col(0), lin(2), **s),
-                  btn(base, "▲", [87], col(1), lin(2), **s),
-                  btn(base, "◥", [87, 68], col(2), lin(2), **s),
-                  btn(base, "◀", [65], col(0), lin(1), **s),
-                  btn(base, "◇", [340], col(1), lin(1), isToggle=True),
-                  btn(base, "▶", [68], col(2), lin(1), **s),
-                  btn(base, "▼", [83], col(1), lin(0), **s),
-                  # lado direito
-                  btn(base, "⤒", [32], f"{R} - {W} - {m}", f"{B} - {H}", 64),
-                  btn(base, "»", [341], f"{R} - {W} - {m}", f"{B} - {H} * 2 - {m} * 6", 56, isToggle=True),
-                  btn(base, "⚔", [-3], f"{R} - {W} * 2 - {m} * 8", f"{B} - {H}", 56, passThruEnabled=True),
-                  btn(base, "✋", [-4], f"{R} - {W} * 2 - {m} * 8", f"{B} - {H} * 2 - {m} * 6", 56, passThruEnabled=True),
-                  # topo
-                  btn(base, "II", [256], f"{R} / 2", m, 40, displayInMenu=True),
-                  btn(base, "Chat", [84], f"{R} / 2 - {W} - {m} * 4", m, 40),
-                  btn(base, "F5", [294], f"{R} / 2 + {W} + {m} * 4", m, 40),
-                  btn(base, "⌨", [-1], m, m, 40, displayInMenu=True),
-                  btn(base, "👁", [-2], f"{R} - {m}", m, 40, displayInMenu=True),
-                  # perto da hotbar
-                  btn(base, "•••", [69], f"{R} * 0.72", f"{B} - {m}", 40, displayInMenu=True),
-                  btn(base, "Q", [81], f"{R} * 0.28", f"{B} - {m}", 40),
+                  b("⬆", [32], 0, alto(2), isSwipeable=True),
+                  b("⬇", [340], 0, alto(1), isToggle=True),
+                  b("✛", [-4], 0, alto(0), passThruEnabled=True),
+                  b("»", [341], 1.3, alto(1.5), isToggle=True),
+                  b("⚔", [-3], 1.3, alto(0.5), passThruEnabled=True),
+                  topo("II", [256], f"{R} / 2", displayInMenu=True),
+                  topo("💬", [84], f"{R} / 2 - {W} - {m} * 4"),
+                  topo("F5", [294], f"{R} / 2 + {W} + {m} * 4"),
+                  topo("⌨", [-1], m, displayInMenu=True),
+                  topo("👁", [-2], f"{R} - {m}", displayInMenu=True),
+                  btn(base, "•••", [69], f"{R} * 0.72", f"{B} - {m}", 40, displayInMenu=True, **{k:v for k,v in cinza.items() if k!="opacity"}),
               ]
-              d["mJoystickDataList"] = []
+              j = btn(base, "", [], f"{m} * 12", f"{B} - {m} * 12", 130, **{**cinza, "cornerRadius": 12, "bgColor": 0x66D8D8D8})
+              j.update(forwardLock=False, absolute=False)
+              d["mJoystickDataList"] = [j]
               d["mDrawerDataList"] = []
               json.dump(d, open(f, "w", encoding="utf-8"), ensure_ascii=False)
               print("Controle aplicado em", f)
@@ -127,6 +122,63 @@ jobs:
           editar("app_mojo/build.gradle",
                  r"""(resValue\s*\(?\s*['"]string['"],\s*['"]app_name['"],\s*)['"][^'"]*['"]""",
                  lambda x: x[1] + f"'{nome}'")
+
+          # ---------- MENU: botoes em cartoes a esquerda, jogar a direita ----------
+          import xml.etree.ElementTree as ET
+          A = "{http://schemas.android.com/apk/res/android}"
+          ET.register_namespace("android", A[1:-1])
+          ET.register_namespace("app", "http://schemas.android.com/apk/res-auto")
+          os.makedirs(M + "/res/drawable", exist_ok=True)
+          open(M + "/res/drawable/cartao.xml", "w").write(
+              '<shape xmlns:android="http://schemas.android.com/apk/res/android">'
+              '<solid android:color="#272727"/><corners android:radius="8dp"/></shape>')
+
+          def limpar(e, **attrs):
+              for k in list(e.attrib):
+                  if k.split("}")[-1].startswith("layout_"): del e.attrib[k]
+              for k, v in attrs.items(): e.set(A + k, v)
+              return e
+
+          def caixa(tag, **attrs):
+              return limpar(ET.Element(tag), **attrs)
+
+          origem = M + "/res/layout/fragment_launcher.xml"
+          folhas = [e for e in ET.parse(origem).getroot().iter() if len(e) == 0 and e.get(A + "id")]
+          print("Views:", [(e.tag, e.get(A + "id")) for e in folhas])
+          nome_de = lambda e: (e.get(A + "id") + " " + e.tag).lower()
+          jogar = [e for e in folhas if "play" in nome_de(e)]
+          assert jogar, "Botao de jogar nao encontrado: mande o tela-original"
+          versao = [e for e in folhas if e not in jogar and ("version" in nome_de(e) or "spinner" in nome_de(e))]
+          editar_b = [e for e in folhas if e not in jogar + versao and "edit" in nome_de(e)]
+          resto = [e for e in folhas if e not in jogar + versao + editar_b]
+          itens = [e for e in resto if any(e.get(A + k) for k in ("text", "drawableStart", "drawableLeft"))]
+
+          raiz = caixa("LinearLayout", layout_width="match_parent", layout_height="match_parent",
+                       orientation="horizontal", background="#181818")
+          rolagem = caixa("ScrollView", layout_width="0dp", layout_height="match_parent", layout_weight="2")
+          lista = caixa("LinearLayout", layout_width="match_parent", layout_height="wrap_content",
+                        orientation="vertical", padding="6dp")
+          for e in itens:
+              lista.append(limpar(e, layout_width="match_parent", layout_height="52dp", layout_margin="5dp",
+                  background="@drawable/cartao", gravity="center_vertical", paddingStart="20dp",
+                  drawablePadding="18dp", textAllCaps="false", textColor="#FFFFFF", visibility="visible"))
+          rolagem.append(lista)
+          lado = caixa("LinearLayout", layout_width="0dp", layout_height="match_parent", layout_weight="1",
+                       orientation="vertical", gravity="bottom", padding="12dp", background="#202020")
+          linha = caixa("LinearLayout", layout_width="match_parent", layout_height="56dp",
+                        orientation="horizontal", gravity="center_vertical")
+          for e in versao: linha.append(limpar(e, layout_width="0dp", layout_height="match_parent", layout_weight="1"))
+          for e in editar_b: linha.append(limpar(e, layout_width="48dp", layout_height="48dp"))
+          lado.append(linha)
+          for e in jogar:
+              lado.append(limpar(e, layout_width="match_parent", layout_height="56dp", layout_marginTop="8dp",
+                                 background="@drawable/cartao", textColor="#FFFFFF"))
+          for e in resto:
+              if e not in itens: lado.append(limpar(e, layout_width="0dp", layout_height="0dp", visibility="gone"))
+          raiz.append(rolagem); raiz.append(lado)
+          for f in glob.glob(M + "/res/layout*/fragment_launcher.xml"):
+              ET.ElementTree(raiz).write(f, encoding="utf-8", xml_declaration=True)
+              print("Menu aplicado em", f)
           PY
           python3 mod.py
 
